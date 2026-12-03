@@ -75,3 +75,5 @@ def plot_history(history):
     plt.title('R-GCN Training & Validation Metrics Overview', fontsize=13, fontweight='bold', pad=15)
     fig.tight_layout()
     plt.show()
+
+    
