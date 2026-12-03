@@ -1,5 +1,6 @@
 import matplotlib.pyplot as plt
 import polars as pl
+from pathlib import Path
 
 # %%
 def stampa_statistiche(g, etype_target, sub_edges_df=None, rel_name="INDICATION", save_results="/results"):
@@ -29,7 +30,7 @@ def stampa_statistiche(g, etype_target, sub_edges_df=None, rel_name="INDICATION"
         print(f"\n{rel_name} prima di unique: {n_prima:,} | dopo unique: {n_dopo:,} | duplicati: {n_prima - n_dopo:,}")
 
 # %% PLOT HISTORY
-def plot_history(history):
+def plot_history(history, save_graph=True, model_name='', save_folder='' ):
     fig, ax1 = plt.subplots(figsize=(10, 5))
 
     # --- ASSE SINISTRO: CURVA DELLA LOSS ---
@@ -76,4 +77,7 @@ def plot_history(history):
     fig.tight_layout()
     plt.show()
 
-    
+    path = str(Path(save_folder) / f"{model_name}.png")
+    if save_graph:
+        fig.savefig(path, dpi=150, bbox_inches='tight')
+        plt.close(fig)

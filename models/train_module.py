@@ -14,7 +14,7 @@ sup_frac : frazione degli archi di train usata come supervisione in ogni epoca; 
                Metti 1.0 per disattivare (supervisione su tutti gli archi, tutti presenti nel grafo).
 patience : numero di valutazioni consecutive senza miglioramento dell'MRR prima di fermarsi.
 """ 
-def train_pipeline(g, mappings, etype_target, model, saved=True, split_path="", negatives_path=None, num_epochs=300, lr=0.01, h_dim=64, dropout=0.2,
+def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path="", negatives_path=None, num_epochs=300, lr=0.01, h_dim=64, dropout=0.2,
                     num_neg_per_pos=1, edge_hide_frac=0.5, val_frac=0.1, test_frac=0.1,
                     eval_every=0.5, patience=10, weight_decay=1e-5):
     
@@ -32,7 +32,8 @@ def train_pipeline(g, mappings, etype_target, model, saved=True, split_path="", 
         train_g = create_train_subgraph(g, map_DGL_split, etype_target)
 
     print("\n=== [TRAINING] ===")
-    encoder, decoder = build_model(model, train_g, h_dim, dropout)
+    encoder= build_model(model_name, train_g, h_dim, dropout)
+    decoder = decoder = DistMultDecoder(h_dim)
     optimizer = torch.optim.Adam(list(encoder.parameters()) + list(decoder.parameters()), lr=lr, weight_decay=weight_decay)
     # logit = valore grezzo dato dall'ultimo strato lineare della rete
     criterion = nn.BCEWithLogitsLoss()                  # usiamo la BCElogits (Binary Cross Entropy) per una questione di stabilità numerica, per evitare che l'approssimazione della sigmoid/softmax crei overflow o underflow 
