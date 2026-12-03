@@ -4,7 +4,7 @@
  "hyperparams": "base",
  "split_file": "./dataset_and_negatives/train_val_test_1.json",
  "negatives_file": "./dataset_and_negatives/negatives_fixed_1.json",
- "timestamp": "2026-12-03 15:21:48",
+ "timestamp": "2026-12-03 16:12:26",
  "epochs": [
   1,
   2,
