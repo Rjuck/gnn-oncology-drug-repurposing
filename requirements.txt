@@ -1,0 +1,15 @@
+polars==1.44.2
+optimuskg==1.0.0
+networkx==3.7
+platformdirs==4.12.0
+pyarrow==25.0.1
+requests==2.34.2
+dgl==2.2.1
+torch==2.2.2
+torchdata==0.7.1
+numpy<2.0
+matplotlib==3.11.2
+scikit-learn==1.9.1
+
+
+
