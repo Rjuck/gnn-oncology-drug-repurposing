@@ -32,7 +32,7 @@ def save_results(history, model_name, seed, hyperparams, out_dir, split_path, ne
         'val_hits@10': history['val_hits@10'],
         'test': history.get('test', None),
     }
-    file_name = str(Path(out_dir) / f"{model_name}_seed{seed}.json")
+    file_name = str(Path(out_dir) / f"{model_name}_seed{seed}_lr{hyperparams['learning_rate']}_embdimension{hyperparams['emb_dimension']}.json")
     with open(file_name, 'w') as f:
         json.dump(record, f, indent=1)
 

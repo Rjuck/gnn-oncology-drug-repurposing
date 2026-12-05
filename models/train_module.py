@@ -35,11 +35,15 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
     encoder= build_model(model_name, train_g, h_dim, dropout)
     decoder = decoder = DistMultDecoder(h_dim)
     optimizer = torch.optim.Adam(list(encoder.parameters()) + list(decoder.parameters()), lr=lr, weight_decay=weight_decay)
-    # logit = valore grezzo dato dall'ultimo strato lineare della rete
-    criterion = nn.BCEWithLogitsLoss()                  # usiamo la BCElogits (Binary Cross Entropy) per una questione di stabilità numerica, per evitare che l'approssimazione della sigmoid/softmax crei overflow o underflow 
+    criterion = nn.BCEWithLogitsLoss()                
 
-    tr_src, tr_dst = train_g.edges(etype=etype_target)  # positivi di train (id = ordine in train_g)
-    n_edges_tr = len(tr_src)
+    train_src_tensor_edges, train_dst_tensor_edges = train_g.edges(etype=etype_target)
+    
+    print("########## TEST ##########")
+    print(train_g.num_edges(etype_target))
+    print(len(train_src_tensor_edges))
+
+    n_edges_train = len(train_src_tensor_edges)
 
     history = {'epochs': [], 'train_loss': [], 'val_auc': [], 'val_mrr': [], 'val_hits@10': []}
     best_mrr, best_state, bad_evals = -1.0, None, 0
@@ -54,21 +58,21 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
 
         # --- grafo per il message passing + positivi di supervisione ---
         if edge_hide_frac < 1.0:
-            sup_ids = torch.randperm(n_edges_tr)[:max(1, int(n_edges_tr * edge_hide_frac))]
-            g_mp = dgl.remove_edges(train_g, sup_ids, etype=etype_target)
-            g_mp = dgl.remove_edges(g_mp, sup_ids, etype=inv)
+            ids_to_hide = torch.randperm(n_edges_train)[:max(1, int(n_edges_train * edge_hide_frac))]
+            g_mp = dgl.remove_edges(train_g, ids_to_hide, etype=etype_target)
+            g_mp = dgl.remove_edges(g_mp, ids_to_hide, etype=inv)
             # Ottengo id dei nodi target
-            src_pos, dst_pos = tr_src[sup_ids], tr_dst[sup_ids]
+            src_pos_id, dst_pos_id = train_src_tensor_edges[ids_to_hide], train_dst_tensor_edges[ids_to_hide]
         else:
-            g_mp, src_pos, dst_pos = train_g, tr_src, tr_dst
+            g_mp, src_pos, dst_pos = train_g, train_src_tensor_edges, train_dst_tensor_edges
 
         # Forward --> Calcolo embedding
         emb = encoder(g_mp)
         # decoder --> calcola punteggi numerici per negative e positive samples
-        pos_scores = decoder(emb[src_type][src_pos], emb[dst_type][dst_pos])
+        pos_scores = decoder(emb[src_type][src_pos_id], emb[dst_type][dst_pos_id])
 
         # Generate random negatives to train the model
-        neg_src, neg_dst = generate_negative_samples(g, etype_target, dst_pos, num_neg_per_pos)     # potrebbe essere utile cambiare g con train_g, da valutare
+        neg_src, neg_dst = generate_negative_samples(g, etype_target, dst_pos_id, num_neg_per_pos)     # potrebbe essere utile cambiare g con train_g, da valutare
 
         neg_scores = decoder(emb[src_type][neg_src], emb[dst_type][neg_dst])
 
@@ -123,7 +127,21 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
     
     print("\n[SUCCESSO] Addestramento completato.")
     history['train_g'], history['test_edges'] = train_g, test_edges
-    return encoder, decoder, history
+
+    parameters = {
+        "learning_rate":lr, 
+        "emb_dimension":h_dim, 
+        "dropout":dropout,
+        "num_neg":num_neg_per_pos, 
+        "train_frac_edge_hide":edge_hide_frac, 
+        "val_frac":val_frac, 
+        "test_frac":test_frac,
+        "eval_every":eval_every, 
+        "patience":patience, 
+        "weight_decay":weight_decay,
+        "seed":seed,
+    }
+    return encoder, decoder, history, parameters
 
 # %% VALUTAZIONE: MRR / Hits@k filtrati + AUC
 """
