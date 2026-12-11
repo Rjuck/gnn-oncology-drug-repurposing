@@ -67,15 +67,3 @@ class RGCNModel(nn.Module):
 
         # Restituisce un dizionario contenente i vettori densi finali per ogni nodo
         return h
-
-# Funzione che calcola la probabilità che esista un legame tra due nodi
-# DistMult = Distance multiplicative --> algoritmo standard e più semplice per la link prediction nei KG
-class DistMultDecoder(nn.Module):
-    def __init__(self, h_dim):
-        super().__init__()
-        # Ogni relazione ha una coordinata diagonale nello spazio latente
-        self.W = nn.Parameter(torch.randn(h_dim))                                   # memorizziamo solo il vettore con i valori della diagonale, perché tanto gli altri valori sono 0
-
-    def forward(self, src_emb, dst_emb):
-        # Calcola lo score lineare bilineare: src * W * dst
-        return torch.sum(src_emb * self.W * dst_emb, dim=-1)

@@ -1,5 +1,8 @@
 import torch.nn as nn
 
+"""
+No message passing, only free embedding
+"""
 class NoEncoderModel(nn.Module):
     def __init__(self, g, h_dim):
         super().__init__()

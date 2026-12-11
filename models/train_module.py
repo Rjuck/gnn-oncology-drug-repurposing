@@ -1,4 +1,4 @@
-
+from models.model_manager import build_model
 from dataset_and_negatives.datasets_and_negatives_fixed import *
 import torch
 import torch.nn as nn
@@ -7,15 +7,15 @@ import torch.nn.functional as F
 from models.RGCN_model import *
 from module_for_graph import *
 from models.model_manager import *
-
+from models.decoder import *
 """
 sup_frac : frazione degli archi di train usata come supervisione in ogni epoca; questi archi vengono
                rimossi dal message passing di quell'epoca (così il modello non "vede" l'arco che deve predire).
                Metti 1.0 per disattivare (supervisione su tutti gli archi, tutti presenti nel grafo).
 patience : numero di valutazioni consecutive senza miglioramento dell'MRR prima di fermarsi.
 """ 
-def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path="", negatives_path=None, num_epochs=300, lr=0.01, h_dim=64, dropout=0.2,
-                    num_neg_per_pos=1, edge_hide_frac=0.5, val_frac=0.1, test_frac=0.1,
+def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path="", negatives_path=None, num_epochs=300, lr=0.01, h_dim=64, h_dim_rel=None, dropout=0.2,
+                    gamma=1.0, num_neg_per_pos=1, edge_hide_frac=0.5, val_frac=0.1, test_frac=0.1,
                     eval_every=0.5, patience=10, weight_decay=1e-5):
     
     src_type, rel, dst_type = etype_target
@@ -32,16 +32,21 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
         train_g = create_train_subgraph(g, map_DGL_split, etype_target)
 
     print("\n=== [TRAINING] ===")
-    encoder= build_model(model_name, train_g, h_dim, dropout)
-    decoder = decoder = DistMultDecoder(h_dim)
+    if model_name != 'TransR':
+        encoder= build_model(model_name, train_g, h_dim, dropout)
+        decoder = decoder = DistMultDecoder(h_dim)
+    else:
+        encoder, decoder = build_model(model_name=model_name, train_g=train_g, h_dim=h_dim, h_dim_rel=h_dim_rel, gamma=gamma)
+
     optimizer = torch.optim.Adam(list(encoder.parameters()) + list(decoder.parameters()), lr=lr, weight_decay=weight_decay)
-    criterion = nn.BCEWithLogitsLoss()                
+    criterion = nn.BCEWithLogitsLoss()                  
 
     train_src_tensor_edges, train_dst_tensor_edges = train_g.edges(etype=etype_target)
     
-    print("########## TEST ##########")
-    print(train_g.num_edges(etype_target))
-    print(len(train_src_tensor_edges))
+    # TODO: TEST DA RIMUOVERE
+    # print("########## TEST ##########")
+    # print(train_g.num_edges(etype_target))
+    # print(len(train_src_tensor_edges))
 
     n_edges_train = len(train_src_tensor_edges)
 
@@ -56,19 +61,19 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
         encoder.train()
         decoder.train()
 
-        # --- grafo per il message passing + positivi di supervisione ---
+        # --- graph for message passing + positive for supervision ---
         if edge_hide_frac < 1.0:
             ids_to_hide = torch.randperm(n_edges_train)[:max(1, int(n_edges_train * edge_hide_frac))]
             g_mp = dgl.remove_edges(train_g, ids_to_hide, etype=etype_target)
             g_mp = dgl.remove_edges(g_mp, ids_to_hide, etype=inv)
-            # Ottengo id dei nodi target
+            # Getting id of target nodes
             src_pos_id, dst_pos_id = train_src_tensor_edges[ids_to_hide], train_dst_tensor_edges[ids_to_hide]
         else:
             g_mp, src_pos, dst_pos = train_g, train_src_tensor_edges, train_dst_tensor_edges
 
-        # Forward --> Calcolo embedding
+        # Forward --> Computing embedding
         emb = encoder(g_mp)
-        # decoder --> calcola punteggi numerici per negative e positive samples
+        # decoder --> Computing numeric score for negative and positive samples
         pos_scores = decoder(emb[src_type][src_pos_id], emb[dst_type][dst_pos_id])
 
         # Generate random negatives to train the model
@@ -81,14 +86,14 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
         labels = torch.cat([torch.ones_like(pos_scores), torch.zeros_like(neg_scores)])
         loss = criterion(logits, labels)
 
-        # azzera i gradienti calcolati nell'interazione precedente
+        # Zeroing gradient computed in the last interaction
         optimizer.zero_grad()
-        # calcola gradienti facendo scorrere la loss all'indietro
+        # Computing new gradient
         loss.backward()
-        # prende i gradienti calcolati e aggiorna sia i pesi dei layer che gli embedding iniziali secondo il learning rate
+        # Take computed gradient and and update both the layer weights and the start embedding according to the learning rate
         optimizer.step()
 
-        # --- validazione: message passing su train_g ---
+        # --- Validation: message passing su train_g ---
         if epoch == 1 or epoch % eval_every == 0:
             if negatives_path:
                 metrics = evaluate_model(encoder, decoder, train_g, g, etype_target, val_edges, negatives['val']) 
@@ -111,7 +116,7 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
                     print(f"Early stopping all'epoca {epoch} (miglior MRR val: {best_mrr:.4f})")
                     break
         
-    # --- ripristino del modello migliore e valutazione finale sul test ---
+    # --- Retrieving the best model and final test evaluation ---
     if best_state is not None:
         encoder.load_state_dict(best_state[0])
         decoder.load_state_dict(best_state[1])
@@ -125,7 +130,7 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
         print("\n=== [TEST] ===")
         print(" | ".join(f"{key}: {value:.4f}" for key, value in test_m.items()))
     
-    print("\n[SUCCESSO] Addestramento completato.")
+    print("\n[SUCCESS] Training complete.")
     history['train_g'], history['test_edges'] = train_g, test_edges
 
     parameters = {
@@ -160,37 +165,37 @@ def evaluate_model(encoder, decoder, g_mp, g_full, etype, pos_edges, negatives=N
     emb = encoder(g_mp)
     drug_emb, dis_emb = emb[src_type], emb[dst_type]
 
-    # score di ogni farmaco per ciascuna malattia di query: [n_query, n_farmaci]
-    scores = (dis_emb[dst] * decoder.W) @ drug_emb.T
-
-    # filtered ranking: gli altri farmaci già indicati per quella malattia non competono
+    # Scoring every drug for each disease: [n_query, n_drug]
+    # scores = (dis_emb[dst] * decoder.W) @ drug_emb.T
+    scores = decoder.score_all(dis_emb, drug_emb, dst)
+    # filtered ranking: the other drugs already indicated for the disease are not took into account
     src_all, dst_all = g_full.edges(etype=rel)
-    known = torch.zeros(dis_emb.shape[0], drug_emb.shape[0], dtype=torch.bool)  # restituisce tensore riempito con valore scalare 0 in booleano (False) --> righe = dis, colonne = drg
-    known[dst_all, src_all] = True                                              # inserisco true in tutte le posizioni 
-    mask = known[dst]                                                           # tensore con le dst righe da valutare (stessa dimensionalità di known)
-    idx = torch.arange(len(src))                                                # crea tensore 1D contenente i valori da 0 a src-1
-    mask[idx, src] = False                                                      # dalla matrice maschera si prendono le prime len(src) righe e si mettono in false tutte le src connessioni da valutare
-    target = scores[idx, src].unsqueeze(1)                                      # estrae il singolo score del farmaco reale da predire
-    scores = scores.masked_fill(mask, float('-inf'))                            # inserisce nelle posizioni dove mask è True il valore -inf --> nascondo il target
-    ranks = (scores > target).sum(dim=1) + 1                                    # controlla lo scalare di ogni farmaco con il target per calcolarne la posizione in classifica
+    known = torch.zeros(dis_emb.shape[0], drug_emb.shape[0], dtype=torch.bool)  # getting the tensor with the boolean scalar value 0 (False) --> row = dis, col = drg
+    known[dst_all, src_all] = True                                              # putting true in all the position 
+    mask = known[dst]                                                           # tensor with dst row that have to be evaluated (same dimension of known)
+    idx = torch.arange(len(src))                                                # create a 1D tensor that contains values from 0 to src-1
+    mask[idx, src] = False                                                      # from matrix mask are taken the first len(src) row, and all the src connection target (that have to be evaluated) get the value false
+    target = scores[idx, src].unsqueeze(1)                                      # extract the true drug single score that have to be predict
+    scores = scores.masked_fill(mask, float('-inf'))                            # hide the target: insert in the score vector, where in matrix mask position are True, the value -inf
+    ranks = (scores > target).sum(dim=1) + 1                                    # to evaluate the position score it checks the scalar product drugs with the disease target
 
-    metrics = {'mrr': (1.0 / ranks.float()).mean().item(),                      # Mean Reciprocal Rank: valutazione statistica, per ogni singola query individua la posizione (il rank) della prima risposta corretta, il valore della metrica è l'inverso della posizione (1/pos)
+    metrics = {'mrr': (1.0 / ranks.float()).mean().item(),                      # Mean Reciprocal Rank: stochastic evaluation, for each query it finds the position (rank) of the first correct answer, the metric value is the inverse of the position (1/pos)
                 'mean_rank': ranks.float().mean().item()}
     
     for k in ks:
-        metrics[f'hits@{k}'] = (ranks <= k).float().mean().item()               # hits@k: metrica che misura la proporzione di test dove le entità corrette appaiono nelle top k posizioni delle ranking list
+        metrics[f'hits@{k}'] = (ranks <= k).float().mean().item()               # hits@k: it measure the proportion of the test where the correct entities appears in the first k position of the ranking list.
 
-    # AUC con negativi campionati (stessi embedding per positivi e negativi)
-    if negatives:                                                               # Ottengo i campioni negativi di nodi src e dst
+    # AUC with negatives sampled (same embedding for positives e negatives)
+    if negatives:                                                               # getting negative samples of both src and dst nodes
         neg_src = negatives['src']
         neg_dst = negatives['dst']
     else:
         neg_src, neg_dst = generate_negative_samples(g_full, etype, dst)            
    
-    pos_s = decoder(drug_emb[src], dis_emb[dst])                                # calcolo risultato della rete sui valori positivi
-    neg_s = decoder(drug_emb[neg_src], dis_emb[neg_dst])                        # calcolo risultato della rete sui valori negativi
-    labels = torch.cat([torch.ones_like(pos_s), torch.zeros_like(neg_s)]).numpy()    # inserisce 1 sui nodi veri e 0 su quelli falsi
-    probability = torch.cat([pos_s, neg_s]).sigmoid().numpy()                             # sigmoide per avere i valori nel range della probabilità
-    metrics['auc'] = roc_auc_score(labels, probability)                                        # calcola auc_score
+    pos_s = decoder(drug_emb[src], dis_emb[dst])                                # computing results of the network on positive values
+    neg_s = decoder(drug_emb[neg_src], dis_emb[neg_dst])                        # computing results of the network on negative values
+    labels = torch.cat([torch.ones_like(pos_s), torch.zeros_like(neg_s)]).numpy()    # label 1 = true nodes, 0 = false node
+    probability = torch.cat([pos_s, neg_s]).sigmoid().numpy()                        # sigmoid to convert values into probability range
+    metrics['auc'] = roc_auc_score(labels, probability)                              # compute auc_score
 
     return metrics

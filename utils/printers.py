@@ -30,7 +30,7 @@ def stampa_statistiche(g, etype_target, sub_edges_df=None, rel_name="INDICATION"
         print(f"\n{rel_name} prima di unique: {n_prima:,} | dopo unique: {n_dopo:,} | duplicati: {n_prima - n_dopo:,}")
 
 # %% PLOT HISTORY
-def plot_history(history, save_graph=True, model_name='', seed=None, lr=None, h_dim=None save_folder='' ):
+def plot_history(history, save_graph=True, model_name='', seed=None, lr=None, h_dim=None, save_folder='' ):
     fig, ax1 = plt.subplots(figsize=(10, 5))
 
     # --- ASSE SINISTRO: CURVA DELLA LOSS ---
@@ -81,3 +81,4 @@ def plot_history(history, save_graph=True, model_name='', seed=None, lr=None, h_
     if save_graph:
         fig.savefig(path, dpi=150, bbox_inches='tight')
         plt.close(fig)
+# %%

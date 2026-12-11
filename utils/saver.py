@@ -2,9 +2,9 @@ import os
 import json, time, csv
 from pathlib import Path
 
-def add_model_results(history, model_name, seed, out_dir, file_name="results.csv"):
+def add_model_results(history, model_name, decoder_name, seed, out_dir, file_name="results.csv"):
     test = history.get('test', {})
-    row = {'model': model_name, 'seed': seed, **test}
+    row = {'model': model_name, 'decoder': decoder_name,'seed': seed, **test}
     path = str(Path(out_dir) / file_name)
     
     exist = os.path.exists(path)
@@ -15,7 +15,7 @@ def add_model_results(history, model_name, seed, out_dir, file_name="results.csv
             w.writeheader()
         w.writerow(row)
 
-def save_results(history, model_name, seed, hyperparams, out_dir, split_path, neg_file):
+def save_results(history, model_name, decoder_name, seed, hyperparams, out_dir, split_path, neg_file):
     Path(out_dir).mkdir(exist_ok=True)
 
     record = {
@@ -36,5 +36,5 @@ def save_results(history, model_name, seed, hyperparams, out_dir, split_path, ne
     with open(file_name, 'w') as f:
         json.dump(record, f, indent=1)
 
-    add_model_results(history, model_name, seed, out_dir)
+    add_model_results(history, model_name, decoder_name, seed, out_dir)
     return file_name
