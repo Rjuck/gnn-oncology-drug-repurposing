@@ -190,7 +190,7 @@ def generate_negative_samples(g_full, etype, dst_anchor, num_neg_per_pos=1, max_
     n_src, n_dst = g_full.num_nodes(src_type), g_full.num_nodes(dst_type)
 
     # Individua gli id dei nodi con la relazione di tipo rel noti (sia di train che di val)
-    src_true, dst_true = g_full.edges(etype=rel)
+    src_true, dst_true = g_full.edges(etype=etype)
     # pos_codes = vettore contenente il valore per ogni relazione reale (src*n_nodi+dst) così ottengo il numero di reali noti
     pos_codes = src_true * n_dst + dst_true
 

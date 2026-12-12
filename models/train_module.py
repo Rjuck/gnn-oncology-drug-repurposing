@@ -6,7 +6,8 @@ import torch.nn.functional as F
 
 from models.RGCN_model import *
 from module_for_graph import *
-from models.model_manager import *
+# from models.model_manager import *
+import models.model_manager as mm
 from models.decoder import *
 """
 sup_frac : frazione degli archi di train usata come supervisione in ogni epoca; questi archi vengono
@@ -14,9 +15,11 @@ sup_frac : frazione degli archi di train usata come supervisione in ogni epoca; 
                Metti 1.0 per disattivare (supervisione su tutti gli archi, tutti presenti nel grafo).
 patience : numero di valutazioni consecutive senza miglioramento dell'MRR prima di fermarsi.
 """ 
-def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path="", negatives_path=None, num_epochs=300, lr=0.01, h_dim=64, h_dim_rel=None, dropout=0.2,
+def train_pipeline(g, mappings, etype_target, model_name, decoder_name, saved=True, split_path="", negatives_path=None, 
+                    num_epochs=300, lr=0.01, h_dim=64, h_dim_rel=None, dropout=0.2,
                     gamma=1.0, num_neg_per_pos=1, edge_hide_frac=0.5, val_frac=0.1, test_frac=0.1,
-                    eval_every=0.5, patience=10, weight_decay=1e-5):
+                    eval_every=0.5, patience=10, weight_decay=1e-5, relations_to_train=None, seed=42,
+                    max_pos_per_rel=1000):
     
     src_type, rel, dst_type = etype_target
     inv = (dst_type, f"{rel}_inverse", src_type)
@@ -32,11 +35,13 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
         train_g = create_train_subgraph(g, map_DGL_split, etype_target)
 
     print("\n=== [TRAINING] ===")
-    if model_name != 'TransR':
-        encoder= build_model(model_name, train_g, h_dim, dropout)
-        decoder = decoder = DistMultDecoder(h_dim)
-    else:
-        encoder, decoder = build_model(model_name=model_name, train_g=train_g, h_dim=h_dim, h_dim_rel=h_dim_rel, gamma=gamma)
+    # if model_name != 'TransR':
+    #     encoder= build_model(model_name, train_g, h_dim, dropout, h_dim_rel, gamma,)
+    #     decoder = DistMultDecoder(h_dim)
+    # else:
+    #     encoder, decoder = build_model(model_name=model_name, train_g=train_g, h_dim=h_dim, h_dim_rel=h_dim_rel, gamma=gamma)
+    encoder = mm.build_model(model_name=model_name, train_g=train_g, h_dim=h_dim, dropout=dropout)
+    decoder = mm.build_decoder(decoder_name=decoder_name, train_g=train_g, h_dim=h_dim, h_dim_rel=h_dim_rel, gamma=gamma, etype=etype_target)
 
     optimizer = torch.optim.Adam(list(encoder.parameters()) + list(decoder.parameters()), lr=lr, weight_decay=weight_decay)
     criterion = nn.BCEWithLogitsLoss()                  
@@ -56,6 +61,7 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
         negatives, seed, k = load_negatives(negatives_path, mappings)
     else:
         negatives = None
+        seed = seed
 
     for epoch in range(1, num_epochs+1):
         encoder.train()
@@ -69,22 +75,48 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
             # Getting id of target nodes
             src_pos_id, dst_pos_id = train_src_tensor_edges[ids_to_hide], train_dst_tensor_edges[ids_to_hide]
         else:
-            g_mp, src_pos, dst_pos = train_g, train_src_tensor_edges, train_dst_tensor_edges
-
+            g_mp, src_pos_id, dst_pos_id = train_g, train_src_tensor_edges, train_dst_tensor_edges
+        
         # Forward --> Computing embedding
         emb = encoder(g_mp)
-        # decoder --> Computing numeric score for negative and positive samples
-        pos_scores = decoder(emb[src_type][src_pos_id], emb[dst_type][dst_pos_id])
+        
+        if not relations_to_train:
+            # decoder --> Computing numeric score for negative and positive samples
+            pos_scores = decoder(emb[src_type][src_pos_id], emb[dst_type][dst_pos_id])
 
-        # Generate random negatives to train the model
-        neg_src, neg_dst = generate_negative_samples(g, etype_target, dst_pos_id, num_neg_per_pos)     # potrebbe essere utile cambiare g con train_g, da valutare
+            # Generate random negatives to train the model
+            neg_src, neg_dst = generate_negative_samples(g, etype_target, dst_pos_id, num_neg_per_pos)     # potrebbe essere utile cambiare g con train_g, da valutare
 
-        neg_scores = decoder(emb[src_type][neg_src], emb[dst_type][neg_dst])
+            neg_scores = decoder(emb[src_type][neg_src], emb[dst_type][neg_dst])
 
-        # Backward
-        logits = torch.cat([pos_scores, neg_scores])
-        labels = torch.cat([torch.ones_like(pos_scores), torch.zeros_like(neg_scores)])
-        loss = criterion(logits, labels)
+            # Backward
+            logits = torch.cat([pos_scores, neg_scores])
+            labels = torch.cat([torch.ones_like(pos_scores), torch.zeros_like(neg_scores)])
+            loss = criterion(logits, labels)
+        else:
+            loss = 0
+            for edge_type in relations_to_train:
+
+                src_type, _, dst_type = edge_type
+                src_all, dst_all = train_g.edges(etype=edge_type)
+
+                # Undersamplig for big relations (like ASSOCIATED_WITH: 281k edges)
+                if len(src_all) > max_pos_per_rel:
+                    node_id = torch.randperm(len(src_all))[:max_pos_per_rel]
+                    src_all, dst_all = src_all[node_id], dst_all[node_id]
+                
+                neg_src, neg_dst = generate_negative_samples(g, edge_type, dst_all, num_neg_per_pos)
+
+                # Forward
+                # pos_scores = decoder(edge_type, emb[src_type][src_all], emb[dst_type][dst_all])
+                # neg_scores = decoder(edge_type, emb[src_type][neg_src], emb[dst_type][neg_dst])
+                pos_scores = decoder(emb[src_type][src_all], emb[dst_type][dst_all])
+                neg_scores = decoder(emb[src_type][neg_src], emb[dst_type][neg_dst])
+
+                # Backward
+                logits = torch.cat([pos_scores, neg_scores])
+                labels = torch.cat([torch.ones_like(pos_scores), torch.zeros_like(neg_scores)])
+                loss = loss + criterion(logits, labels)
 
         # Zeroing gradient computed in the last interaction
         optimizer.zero_grad()
@@ -95,10 +127,8 @@ def train_pipeline(g, mappings, etype_target, model_name, saved=True, split_path
 
         # --- Validation: message passing su train_g ---
         if epoch == 1 or epoch % eval_every == 0:
-            if negatives_path:
-                metrics = evaluate_model(encoder, decoder, train_g, g, etype_target, val_edges, negatives['val']) 
-            else:
-                metrics = evaluate_model(encoder, decoder, train_g, g, etype_target, val_edges)
+            metrics = evaluate_model(encoder, decoder, train_g, g, etype_target, val_edges, 
+                                        negatives['val'] if negatives else None) 
             history['epochs'].append(epoch)
             history['train_loss'].append(loss.item())
             history['val_auc'].append(metrics['auc'])
