@@ -39,12 +39,11 @@ class TransRDecoder(nn.Module):
         nn.init.xavier_uniform_(self.rel.unsqueeze(0))
         nn.init.xavier_uniform_(self.matrix_projections.unsqueeze(0))
 
-    def forward(self, etype, src_emb, dst_emb):                # src=drug, dst=dis ==> self.rel + drug_proj ≈ dis_proj 
+    def forward(self, src_emb, dst_emb):                # src=drug, dst=dis ==> self.rel + drug_proj ≈ dis_proj 
         src_proj = src_emb @ self.matrix_projections.T       
         dst_proj = dst_emb @ self.matrix_projections.T
-        input = dst_proj + self.rel - src_proj       
-        dist = torch.linalg.norm(input, ord=2, dim=-1)
-        dist = self.score(etype, src_emb, dst_emb)   
+        input = src_proj + self.rel - dst_proj       
+        dist = torch.linalg.norm(input, ord=2, dim=-1)  
         return self.gamma - dist
 
     def score_all(self, dis_emb, drug_emb, dst):

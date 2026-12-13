@@ -6,20 +6,19 @@ import torch.nn.functional as F
 
 from models.RGCN_model import *
 from module_for_graph import *
-# from models.model_manager import *
 import models.model_manager as mm
 from models.decoder import *
 """
-sup_frac : frazione degli archi di train usata come supervisione in ogni epoca; questi archi vengono
-               rimossi dal message passing di quell'epoca (così il modello non "vede" l'arco che deve predire).
-               Metti 1.0 per disattivare (supervisione su tutti gli archi, tutti presenti nel grafo).
-patience : numero di valutazioni consecutive senza miglioramento dell'MRR prima di fermarsi.
+sup_frac : edge train fraction used as supervised in each epoch; this edges are removed from message passing of that epoch 
+                (in this way the model doesn't see the edge that it has to predict).
+               if 1.0 this process is deactivated (all edge are present on the graph).
+patience : number of consecutive evaluation without improvement of MRR before stop.
 """ 
 def train_pipeline(g, mappings, etype_target, model_name, decoder_name, saved=True, split_path="", negatives_path=None, 
                     num_epochs=300, lr=0.01, h_dim=64, h_dim_rel=None, dropout=0.2,
                     gamma=1.0, num_neg_per_pos=1, edge_hide_frac=0.5, val_frac=0.1, test_frac=0.1,
                     eval_every=0.5, patience=10, weight_decay=1e-5, relations_to_train=None, seed=42,
-                    max_pos_per_rel=1000):
+                    max_pos_per_rel=1000, num_heads=1, weight_target=2):
     
     src_type, rel, dst_type = etype_target
     inv = (dst_type, f"{rel}_inverse", src_type)
@@ -40,7 +39,7 @@ def train_pipeline(g, mappings, etype_target, model_name, decoder_name, saved=Tr
     #     decoder = DistMultDecoder(h_dim)
     # else:
     #     encoder, decoder = build_model(model_name=model_name, train_g=train_g, h_dim=h_dim, h_dim_rel=h_dim_rel, gamma=gamma)
-    encoder = mm.build_model(model_name=model_name, train_g=train_g, h_dim=h_dim, dropout=dropout)
+    encoder = mm.build_model(model_name=model_name, train_g=train_g, h_dim=h_dim, dropout=dropout, num_heads=num_heads)
     decoder = mm.build_decoder(decoder_name=decoder_name, train_g=train_g, h_dim=h_dim, h_dim_rel=h_dim_rel, gamma=gamma, etype=etype_target)
 
     optimizer = torch.optim.Adam(list(encoder.parameters()) + list(decoder.parameters()), lr=lr, weight_decay=weight_decay)
@@ -85,7 +84,7 @@ def train_pipeline(g, mappings, etype_target, model_name, decoder_name, saved=Tr
             pos_scores = decoder(emb[src_type][src_pos_id], emb[dst_type][dst_pos_id])
 
             # Generate random negatives to train the model
-            neg_src, neg_dst = generate_negative_samples(g, etype_target, dst_pos_id, num_neg_per_pos)     # potrebbe essere utile cambiare g con train_g, da valutare
+            neg_src, neg_dst = generate_negative_samples(g, etype_target, dst_pos_id, num_neg_per_pos)     
 
             neg_scores = decoder(emb[src_type][neg_src], emb[dst_type][neg_dst])
 
@@ -97,9 +96,9 @@ def train_pipeline(g, mappings, etype_target, model_name, decoder_name, saved=Tr
             loss = 0
             # weight_target = 50 # TODO: tested con 2, 5, 20, 50
             # TODO: weighted loss test
-            weights = {et: 1.0 / max(1, g.num_edges(etype=et)) for et in relations_to_train}
-            norm = sum(weights.values())
-            weights = {et: p / norm * len(relations_to_train) for et, p in weights.items()}  # normalizzati attorno a 1
+            # weights = {et: 1.0 / max(1, g.num_edges(etype=et)) for et in relations_to_train}
+            # norm = sum(weights.values())
+            # weights = {et: p / norm * len(relations_to_train) for et, p in weights.items()}  # normalizzati attorno a 1
             
             for edge_type in relations_to_train:
 
@@ -125,8 +124,8 @@ def train_pipeline(g, mappings, etype_target, model_name, decoder_name, saved=Tr
                 # loss = loss + criterion(logits, labels)
                 # TODO: test del peso
                 contribution = criterion(logits, labels)
-                # weight = weight_target if edge_type == etype_target else 1.0
-                weight = weights[edge_type]
+                weight = weight_target if edge_type == etype_target else 1.0
+                # weight = weights[edge_type]
                 loss = loss + weight * contribution
                 
 
@@ -192,10 +191,10 @@ def train_pipeline(g, mappings, etype_target, model_name, decoder_name, saved=Tr
 
 # %% VALUTAZIONE: MRR / Hits@k filtrati + AUC
 """
-g_mp     : grafo usato per il message passing (solo train_g, non contiene val/test)
-g_full   : grafo completo, usato solo per filtrare i positivi noti dal ranking
-pos_edges: (src, dst) degli archi da valutare
-ks       : valori scelti per testare le posizioni in cui compaiono i medicinali corretti
+g_mp     : graph used for message passing (only train_g, it doesn't contains val/test)
+g_full   : complete graph, it is uesed only to filter out known positive from ranking
+pos_edges: (src, dst) of egde that have to be evaluated
+ks       : choosen values to test the rank position where correct drugs appear
 """
 @torch.no_grad()
 def evaluate_model(encoder, decoder, g_mp, g_full, etype, pos_edges, negatives=None, ks=(1, 3, 10)):
