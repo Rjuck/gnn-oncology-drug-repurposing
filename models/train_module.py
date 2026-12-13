@@ -95,6 +95,12 @@ def train_pipeline(g, mappings, etype_target, model_name, decoder_name, saved=Tr
             loss = criterion(logits, labels)
         else:
             loss = 0
+            # weight_target = 50 # TODO: tested con 2, 5, 20, 50
+            # TODO: weighted loss test
+            weights = {et: 1.0 / max(1, g.num_edges(etype=et)) for et in relations_to_train}
+            norm = sum(weights.values())
+            weights = {et: p / norm * len(relations_to_train) for et, p in weights.items()}  # normalizzati attorno a 1
+            
             for edge_type in relations_to_train:
 
                 src_type, _, dst_type = edge_type
@@ -108,15 +114,21 @@ def train_pipeline(g, mappings, etype_target, model_name, decoder_name, saved=Tr
                 neg_src, neg_dst = generate_negative_samples(g, edge_type, dst_all, num_neg_per_pos)
 
                 # Forward
-                # pos_scores = decoder(edge_type, emb[src_type][src_all], emb[dst_type][dst_all])
-                # neg_scores = decoder(edge_type, emb[src_type][neg_src], emb[dst_type][neg_dst])
-                pos_scores = decoder(emb[src_type][src_all], emb[dst_type][dst_all])
-                neg_scores = decoder(emb[src_type][neg_src], emb[dst_type][neg_dst])
+                pos_scores = decoder.decoder(edge_type, emb[src_type][src_all], emb[dst_type][dst_all])
+                neg_scores = decoder.decoder(edge_type, emb[src_type][neg_src], emb[dst_type][neg_dst])
+                # pos_scores = decoder(emb[src_type][src_all], emb[dst_type][dst_all])
+                # neg_scores = decoder(emb[src_type][neg_src], emb[dst_type][neg_dst])
 
                 # Backward
                 logits = torch.cat([pos_scores, neg_scores])
                 labels = torch.cat([torch.ones_like(pos_scores), torch.zeros_like(neg_scores)])
-                loss = loss + criterion(logits, labels)
+                # loss = loss + criterion(logits, labels)
+                # TODO: test del peso
+                contribution = criterion(logits, labels)
+                # weight = weight_target if edge_type == etype_target else 1.0
+                weight = weights[edge_type]
+                loss = loss + weight * contribution
+                
 
         # Zeroing gradient computed in the last interaction
         optimizer.zero_grad()
