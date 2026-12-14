@@ -18,11 +18,6 @@ class DistMultDecoder(nn.Module):
 
     def score_all(self, dis_emb, drug_emb, dst):
         return (dis_emb[dst] * self.W) @ drug_emb.T
-    
-    
-
-import torch.nn as nn
-import torch
 
 class TransRDecoder(nn.Module):
     def __init__(self, g, h_dim, h_dim_rel=None, gamma=1.0):
@@ -49,7 +44,7 @@ class TransRDecoder(nn.Module):
     def score_all(self, dis_emb, drug_emb, dst):
         dis_proj = dis_emb[dst] @ self.matrix_projections.T
         drug_proj = drug_emb @ self.matrix_projections.T
-        diff = dis_proj.unsqueeze(1) + self.rel - drug_proj.unsqueeze(0)            # Pytorch broadcasting principle
+        diff = drug_proj.unsqueeze(0) + self.rel - dis_proj.unsqueeze(1)            # Pytorch broadcasting principle
         dist = torch.linalg.norm(diff, ord=2, dim=-1)
         return self.gamma - dist
 
@@ -108,13 +103,13 @@ class TransRDecoder2(nn.Module):    # Multirelational version
     Compute the score for each 'src' coupled with each 'dst' entity, to perform filtered ranking.
     Etype is needed to find the right dimension of the relation in matrix_projection.
     """
-    def score_all(self, etype, node1_emb, node2_emb, dst):  # node1 = dst, node2 = src
+    def score_all(self, etype, dst_emb, src_emb, dst):  
         key = self._key(etype)
 
-        node1_proj = node1_emb[dst] @ self.matrix_projections[key].T     # [n_dst_node, h_dim_rel]   n_src_node = number of node of that type
-        node2_proj = node2_emb @ self.matrix_projections[key].T     # [n_src_node, h_dim_rel]  n_src_node = number of node of that type
+        node1_proj = dst_emb[dst] @ self.matrix_projections[key].T     # [n_dst_node, h_dim_rel]   n_src_node = number of node of that type
+        node2_proj = src_emb @ self.matrix_projections[key].T     # [n_src_node, h_dim_rel]  n_src_node = number of node of that type
 
-        diff = node1_proj.unsqueeze(1) + self.rel[key] - node2_proj.unsqueeze(0)            # [n_src_node, n_dst_node, h_dim_rel]: Pytorch broadcasting principle
+        diff = node2_proj.unsqueeze(0) + self.rel[key] - node1_proj.unsqueeze(1)            # [n_src_node, n_dst_node, h_dim_rel]: Pytorch broadcasting principle
         dist = torch.linalg.norm(diff, ord=2, dim=-1)
         return self.gamma - dist
 
