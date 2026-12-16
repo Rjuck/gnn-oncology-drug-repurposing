@@ -32,6 +32,8 @@ def train_pipeline(g, mappings, etype_target, model_name, decoder_name, saved=Tr
         val_edges  = (map_DGL_split['val']['src'],  map_DGL_split['val']['dst'])
         test_edges = (map_DGL_split['test']['src'], map_DGL_split['test']['dst'])
         train_g = create_train_subgraph(g, map_DGL_split, etype_target)
+    
+        print(f"Number of target edges -> Train: {train_g.num_edges(etype_target)} | Val: {len(val_edges[0])} | Test: {len(test_edges[0])}")
 
     print("\n=== [TRAINING] ===")
     # if model_name != 'TransR':
