@@ -93,7 +93,7 @@ plt.rcParams.update({
 })
 
 MODEL_ORDER = [
-    "rgcn", "sage", "rgat", "distmult",
+    "rgcn", "sage_lr0.01", "sage_lr0.001", "rgat", "distmult",
     "transr", "transr2_2", "transr2_2_filtered",
     "transr2_50", "transr2_50_filtered",
     "popularity", "random"
@@ -101,7 +101,8 @@ MODEL_ORDER = [
 
 DISPLAY_NAMES = {
     "rgcn": "R-GCN",
-    "sage": "GraphSAGE",
+    "sage_lr0.01": "GraphSAGE_0.01",
+    "sage_lr0.001": "GraphSAGE_0.001",
     "rgat": "R-GAT",
     "distmult": "DistMult",
     "transr": "TransR",
@@ -123,6 +124,7 @@ METRIC_LABELS = ["MRR", "Hits@1", "Hits@3", "Hits@10"]
 def build_summary_table(csv_path, out_dir):
     df = pd.read_csv(csv_path)
     cols = ["mrr", "mean_rank", "hits@1", "hits@3", "hits@10"]
+    print(df['model'])
 
     grouped = df.groupby("model")[cols].agg(["mean", "std"])
     grouped = grouped.reindex([m for m in MODEL_ORDER if m in grouped.index])
@@ -168,7 +170,6 @@ def plot_all_models(grouped, out_dir):
             label=m_label, color=color, edgecolor="white", linewidth=0.5
         )
 
-    # Separatore visivo tra modelli neurali/KG e baseline non parametriche
     if "popularity" in models:
         sep_idx = models.index("popularity") - 0.5
         ax.axvline(sep_idx, color="gray", linestyle="--", linewidth=1, alpha=0.7)
@@ -211,7 +212,7 @@ def plot_transr_ablation(grouped, out_dir):
             yerr=stds, capsize=3, error_kw={"elinewidth": 1},
             label=m_label, color=color, edgecolor="white"
         )
-        # Valori sopra le barre MRR e Hits@1 per lettura rapida
+        
         if metric in ("mrr", "hits@1"):
             for bar, mean in zip(bars, means):
                 ax.text(
